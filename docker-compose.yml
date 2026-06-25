@@ -1,0 +1,102 @@
+services:
+  backend:
+    build: ./backend
+    container_name: caw-backend
+    ports:
+      - "8000:8000"
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      CLAUDE_MODEL: ${CLAUDE_MODEL:-claude-opus-4-8}
+      CHROMA_DIR: ${CHROMA_DIR:-/data/chroma}
+      CHROMA_COLLECTION: ${CHROMA_COLLECTION:-workspace_docs}
+      NEO4J_URI: ${NEO4J_URI:-bolt://neo4j:7687}
+      NEO4J_USER: ${NEO4J_USER:-neo4j}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-test_password}
+      POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:-workspace}
+      POSTGRES_USER: ${POSTGRES_USER:-workspace}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-workspace_password}
+      MODEL_SERVER_URL: ${MODEL_SERVER_URL:-http://model-server:9000}
+      AUTH_SECRET: ${AUTH_SECRET:-dev-secret-change-me}
+    volumes:
+      - chroma-data:/data/chroma
+    depends_on:
+      postgres:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    container_name: caw-frontend
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_BASE: ${VITE_API_BASE:-http://localhost:8000}
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  chroma:
+    image: chromadb/chroma:0.5.5
+    container_name: caw-chroma
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma-server-data:/chroma/chroma
+    restart: unless-stopped
+
+  neo4j:
+    image: neo4j:5.22
+    container_name: caw-neo4j
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-test_password}
+      NEO4J_server_memory_pagecache_size: 256M
+    volumes:
+      - neo4j-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16
+    container_name: caw-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-workspace}
+      POSTGRES_USER: ${POSTGRES_USER:-workspace}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-workspace_password}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./backend/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-workspace} -d ${POSTGRES_DB:-workspace}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # Minimal text-classification inference server used by the classify_text tool.
+  # Swap this for a real model server by pointing MODEL_SERVER_URL elsewhere.
+  model-server:
+    build: ./backend
+    container_name: caw-model-server
+    command: ["python", "-m", "tools.model_server"]
+    ports:
+      - "9000:9000"
+    restart: unless-stopped
+
+volumes:
+  chroma-data:
+  chroma-server-data:
+  neo4j-data:
+  postgres-data:
