@@ -1,10 +1,9 @@
 # Claude Agent Workspace
 
-A full-stack web application where a user chats with an AI agent powered by the
-**Claude API** (`claude-opus-4-8`). The backend runs an **agentic tool-use loop**:
-Claude decides which tools to call, the backend executes them, and the results are
-fed back to Claude until it produces a final answer. The agent has four tools at
-its disposal:
+A full-stack web application where a user chats with an AI agent powered by the Claude API
+(`claude-opus-4-8`). The backend runs an agentic tool-use loop: Claude decides which tools
+to call, the backend executes them, and the results go back to Claude until it produces a
+final answer. The agent has four tools:
 
 | Tool            | Backed by      | Purpose                                         |
 | --------------- | -------------- | ----------------------------------------------- |
@@ -13,39 +12,31 @@ its disposal:
 | `classify_text` | Model server   | Classify free text via an inference endpoint    |
 | `sql_query`     | PostgreSQL     | Read-only structured queries over business data |
 
-The frontend is a React + Vite + TypeScript single-page app with a **streaming**
-chat UI that renders the assistant's text token-by-token and visualizes each
-tool call as it happens.
+The frontend is a React + Vite + TypeScript single-page app with a streaming chat UI that
+renders the assistant's text token by token and shows each tool call as it happens.
 
----
+## Two roles of Claude in this project
 
-## The two roles of Claude in this project
+Claude shows up here in two separate ways.
 
-This project deliberately separates the two distinct ways Claude shows up in a
-modern engineering workflow:
+1. Claude Code, at development time. The repository was scaffolded and is maintained with
+   Claude Code, the agentic CLI that reads and edits files, runs commands, and follows the
+   conventions in [`CLAUDE.md`](./CLAUDE.md).
 
-1. **Claude Code (development time).** The repository was scaffolded and is
-   maintained with the help of Claude Code — the agentic CLI that reads/edits
-   files, runs commands, and follows the conventions documented in
-   [`CLAUDE.md`](./CLAUDE.md). This is Claude *building* the software.
+2. Claude API, at runtime. When the app is running, every chat turn is served by the
+   Anthropic Python SDK calling `claude-opus-4-8` inside an agentic tool-use loop (see
+   [`backend/agent/loop.py`](./backend/agent/loop.py)).
 
-2. **Claude API (runtime).** When the app is running, every chat turn is served
-   by the Anthropic Python SDK calling `claude-opus-4-8` inside an agentic
-   tool-use loop (see [`backend/agent/loop.py`](./backend/agent/loop.py)). This
-   is Claude *running inside* the software.
-
-Keeping these separate matters: the development-time agent has broad filesystem
-and shell access, while the runtime agent is sandboxed to exactly the four tools
-above and never touches the host.
-
----
+The split matters for permissions: the development-time agent has broad filesystem and
+shell access, while the runtime agent is limited to the four tools above and never touches
+the host.
 
 ## Architecture
 
 ```
                 ┌───────────────────────────────────────────────┐
                 │                  Browser (SPA)                  │
-                │   React + Vite + TS  —  streaming chat UI       │
+                │   React + Vite + TS  -  streaming chat UI       │
                 └───────────────┬───────────────────────────────┘
                                 │  POST /chat  (SSE: text + tool events)
                                 ▼
@@ -77,35 +68,29 @@ above and never touches the host.
 ### Request lifecycle (one chat turn)
 
 1. The browser POSTs the user message to `/chat` and opens an SSE stream.
-2. `agent/loop.py` calls `client.messages.stream(...)` on `claude-opus-4-8` with
-   the system prompt (prompt-cached), the conversation history, and the four
-   tool definitions.
+2. `agent/loop.py` calls `client.messages.stream(...)` on `claude-opus-4-8` with the system
+   prompt (prompt-cached), the conversation history and the four tool definitions.
 3. Text deltas are forwarded to the browser as `token` SSE events in real time.
-4. If Claude requests tools (`stop_reason == "tool_use"`), the backend emits a
-   `tool_use` event, executes each tool via `agent/tools.py`, emits a
-   `tool_result` event, appends the results, and loops.
-5. When Claude finishes (`stop_reason == "end_turn"`), the backend emits `done`
-   and the assistant message is persisted to PostgreSQL.
+4. If Claude requests tools (`stop_reason == "tool_use"`), the backend emits a `tool_use`
+   event, executes each tool via `agent/tools.py`, emits a `tool_result` event, appends the
+   results and loops.
+5. When Claude finishes (`stop_reason == "end_turn"`), the backend emits `done` and the
+   assistant message is written to PostgreSQL.
 
----
-
-## Claude API correctness notes
+## Claude API notes
 
 This codebase uses the current `claude-opus-4-8` request surface:
 
-- **Model id:** `claude-opus-4-8`.
-- **Adaptive thinking:** `thinking={"type": "adaptive"}`. We do **not** send
-  `budget_tokens`, `temperature`, or `top_p` — those return a 400 on this model.
-- **Streaming:** long outputs use `client.messages.stream(...)` with a generous
-  `max_tokens` and `stream.get_final_message()` to recover the full message.
-- **Tool use:** tools are defined with `name` / `description` / `input_schema`;
-  the loop continues while `response.stop_reason == "tool_use"`, executing tools
-  and appending `tool_result` blocks (matched by `tool_use_id`) in a single user
-  message, until `end_turn`.
-- **Prompt caching:** the stable system prompt carries
-  `cache_control={"type": "ephemeral"}`.
-
----
+- Model id: `claude-opus-4-8`.
+- Adaptive thinking: `thinking={"type": "adaptive"}`. We do not send `budget_tokens`,
+  `temperature` or `top_p`, since those return a 400 on this model.
+- Streaming: long outputs use `client.messages.stream(...)` with a generous `max_tokens`
+  and `stream.get_final_message()` to recover the full message.
+- Tool use: tools are defined with `name` / `description` / `input_schema`. The loop
+  continues while `response.stop_reason == "tool_use"`, executing tools and appending
+  `tool_result` blocks (matched by `tool_use_id`) in a single user message, until
+  `end_turn`.
+- Prompt caching: the stable system prompt carries `cache_control={"type": "ephemeral"}`.
 
 ## Setup
 
@@ -129,15 +114,15 @@ cp .env.example .env
 docker compose up --build
 ```
 
-This starts six services: `backend`, `frontend`, `chroma`, `neo4j`, `postgres`,
-and a small `model-server` stub. Once healthy:
+This starts six services: `backend`, `frontend`, `chroma`, `neo4j`, `postgres`, and a small
+`model-server` stub. Once healthy:
 
 - Frontend: <http://localhost:5173>
 - Backend API + docs: <http://localhost:8000/docs>
 - Neo4j browser: <http://localhost:7474>
 
-The PostgreSQL schema in [`backend/db/schema.sql`](./backend/db/schema.sql) is
-applied automatically on first boot.
+The PostgreSQL schema in [`backend/db/schema.sql`](./backend/db/schema.sql) is applied
+automatically on first boot.
 
 ### 3. Local development (without Docker)
 
@@ -153,8 +138,6 @@ cd frontend
 npm install
 npm run dev
 ```
-
----
 
 ## Environment variables
 
@@ -176,8 +159,6 @@ npm run dev
 | `AUTH_SECRET`        | Secret used to sign the demo session tokens          | `dev-secret-change-me`           |
 | `VITE_API_BASE`      | Backend base URL the frontend talks to               | `http://localhost:8000`          |
 
----
-
 ## Project layout
 
 ```
@@ -191,8 +172,6 @@ claude-agent-workspace/
 └── notebooks/      # demo notebook (one agent turn with a tool call)
 ```
 
----
-
 ## License
 
-MIT. Demonstration project — not production-hardened.
+MIT. Demonstration project, not production-hardened.
